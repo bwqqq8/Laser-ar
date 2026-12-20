@@ -11,22 +11,46 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
-          node-version: 20
+          node-version: 22
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: 17
-      - name: Zip ac
+      - name: Zip ac ve oyunu hazirla
         run: |
           mkdir extracted
           unzip -q ./*.zip -d extracted
-          INDEX=$(find extracted -name index.html | awk '{print length, $0}' | sort -n | head -1 | cut -d' ' -f2-)
-          if [ -z "$INDEX" ]; then
-            echo "index.html bulunamadi"
-            exit 1
+          find extracted -not -path '*/node_modules/*' | head -80 || true
+          PKG=$(find extracted -name package.json -not -path '*/node_modules/*' | awk '{print length, $0}' | sort -n | head -1 | cut -d' ' -f2-)
+          if [ -n "$PKG" ] && grep -q '"build"' "$PKG"; then
+            cd "$(dirname "$PKG")"
+            npm install
+            npm run build
+            if [ -d dist ]; then OUT=dist; else OUT=build; fi
+            cd "$GITHUB_WORKSPACE"
+            mkdir www
+            cp -r "$(dirname "$PKG")/$OUT"/. www/
+          else
+            INDEX=$(find extracted -name index.html -not -path '*/node_modules/*' | awk '{print length, $0}' | sort -n | head -1 | cut -d' ' -f2-)
+            if [ -z "$INDEX" ]; then
+              echo "index.html bulunamadi"
+              exit 1
+            fi
+            mkdir www
+            cp -r "$(dirname "$INDEX")"/. www/
           fi
-          mkdir www
-          cp -r "$(dirname "$INDEX")"/. www/
+      - name: Hata gosterici ekle
+        run: |
+          cat > www/debug.js <<'EOF'
+          window.addEventListener('error', function (e) {
+            var t = (e.target && e.target.src) ? 'Dosya yuklenemedi: ' + e.target.src : 'HATA: ' + e.message + ' ' + (e.filename || '') + ':' + e.lineno;
+            var d = document.createElement('pre');
+            d.style.cssText = 'position:fixed;left:0;top:0;right:0;z-index:99999;background:#fff;color:#c00;font-size:12px;white-space:pre-wrap;margin:0;padding:8px';
+            d.textContent = t;
+            (document.body || document.documentElement).appendChild(d);
+          }, true);
+          EOF
+          sed -i 's#<head>#<head><script src="debug.js"></script>#' www/index.html
       - name: Android projesi olustur
         run: |
           npm init -y
